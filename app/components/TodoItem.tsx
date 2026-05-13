@@ -1,0 +1,115 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import type { Todo } from "@/app/types";
+import { Button } from "./Button";
+import { Card } from "./Card";
+
+type TodoItemProps = {
+  todo: Todo;
+  onToggle: (id: string) => void;
+  onUpdate: (id: string, patch: { title: string; description?: string }) => void;
+  onDelete: (id: string) => void;
+};
+
+const dateFormatter = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+});
+
+export function TodoItem({ todo, onToggle, onUpdate, onDelete }: TodoItemProps) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(todo.title);
+  const [draftDescription, setDraftDescription] = useState(
+    todo.description ?? "",
+  );
+
+  function startEditing() {
+    setDraftTitle(todo.title);
+    setDraftDescription(todo.description ?? "");
+    setIsEditing(true);
+  }
+
+  function cancelEditing() {
+    setIsEditing(false);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draftTitle.trim()) return;
+    onUpdate(todo.id, { title: draftTitle, description: draftDescription });
+    setIsEditing(false);
+  }
+
+  return (
+    <Card aria-label={`Todo: ${todo.title}`}>
+      {isEditing ? (
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+          <input
+            value={draftTitle}
+            onChange={(event) => setDraftTitle(event.target.value)}
+            required
+            maxLength={120}
+            aria-label="Edit title"
+            className="h-10 rounded-xl border border-zinc-700 bg-transparent px-3 text-base outline-none focus:border-zinc-400"
+          />
+          <textarea
+            value={draftDescription}
+            onChange={(event) => setDraftDescription(event.target.value)}
+            rows={2}
+            maxLength={500}
+            aria-label="Edit description"
+            placeholder="Description (optional)"
+            className="resize-none rounded-xl border border-zinc-700 bg-transparent px-3 py-2 text-base outline-none placeholder:text-zinc-600 focus:border-zinc-400"
+          />
+          <div className="flex justify-end gap-2">
+            <Button onClick={cancelEditing}>Cancel</Button>
+            <Button type="submit" variant="primary" disabled={!draftTitle.trim()}>
+              Save
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <h3
+                className={`truncate text-lg font-medium ${
+                  todo.done ? "text-zinc-500 line-through" : "text-zinc-100"
+                }`}
+              >
+                {todo.title}
+              </h3>
+              {todo.description && (
+                <p
+                  className={`mt-1 whitespace-pre-wrap text-sm ${
+                    todo.done ? "text-zinc-600 line-through" : "text-zinc-400"
+                  }`}
+                >
+                  {todo.description}
+                </p>
+              )}
+            </div>
+            <time
+              dateTime={todo.createdAt}
+              className="shrink-0 text-sm text-zinc-500"
+            >
+              {dateFormatter.format(new Date(todo.createdAt))}
+            </time>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={() => onToggle(todo.id)}
+              aria-pressed={todo.done}
+            >
+              {todo.done ? "Undo" : "Done"}
+            </Button>
+            <Button onClick={startEditing}>Edit</Button>
+            <Button variant="danger" onClick={() => onDelete(todo.id)}>
+              Delete
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
