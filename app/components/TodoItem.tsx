@@ -1,15 +1,25 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import type { Todo } from "@/app/types";
 import { Button } from "./Button";
 import { Card } from "./Card";
 
+// Loading spinner component
+function LoadingSpinner() {
+  return (
+    <div className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-zinc-600 border-t-zinc-300" />
+  );
+}
+
 type TodoItemProps = {
   todo: Todo;
-  onToggle: (id: string) => void;
-  onUpdate: (id: string, patch: { title: string; description?: string }) => void;
-  onDelete: (id: string) => void;
+  onToggle: (id: string) => Promise<void>;
+  onUpdate: (
+    id: string,
+    patch: { title: string; description?: string },
+  ) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
 };
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
@@ -22,6 +32,7 @@ export function TodoItem({ todo, onToggle, onUpdate, onDelete }: TodoItemProps) 
   const [draftDescription, setDraftDescription] = useState(
     todo.description ?? "",
   );
+  const [submitting, setSubmitting] = useState(false);
 
   function startEditing() {
     setDraftTitle(todo.title);
@@ -33,11 +44,38 @@ export function TodoItem({ todo, onToggle, onUpdate, onDelete }: TodoItemProps) 
     setIsEditing(false);
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draftTitle.trim()) return;
-    onUpdate(todo.id, { title: draftTitle, description: draftDescription });
-    setIsEditing(false);
+
+    setSubmitting(true);
+    try {
+      await onUpdate(todo.id, {
+        title: draftTitle,
+        description: draftDescription,
+      });
+      setIsEditing(false);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleToggle() {
+    setSubmitting(true);
+    try {
+      await onToggle(todo.id);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleDelete() {
+    setSubmitting(true);
+    try {
+      await onDelete(todo.id);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -74,7 +112,7 @@ export function TodoItem({ todo, onToggle, onUpdate, onDelete }: TodoItemProps) 
             <div className="min-w-0 flex-1">
               <h3
                 className={`truncate text-lg font-medium ${
-                  todo.done ? "text-zinc-500 line-through" : "text-zinc-100"
+                  todo.completed ? "text-zinc-500 line-through" : "text-zinc-100"
                 }`}
               >
                 {todo.title}
@@ -82,7 +120,7 @@ export function TodoItem({ todo, onToggle, onUpdate, onDelete }: TodoItemProps) 
               {todo.description && (
                 <p
                   className={`mt-1 whitespace-pre-wrap text-sm ${
-                    todo.done ? "text-zinc-600 line-through" : "text-zinc-400"
+                    todo.completed ? "text-zinc-600 line-through" : "text-zinc-400"
                   }`}
                 >
                   {todo.description}
@@ -98,14 +136,39 @@ export function TodoItem({ todo, onToggle, onUpdate, onDelete }: TodoItemProps) 
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
-              onClick={() => onToggle(todo.id)}
-              aria-pressed={todo.done}
+              onClick={handleToggle}
+              disabled={submitting}
+              aria-pressed={todo.completed}
             >
-              {todo.done ? "Undo" : "Done"}
+              {submitting ? (
+                <>
+                  <LoadingSpinner />
+                  <span className="ml-2">
+                    {todo.completed ? "Undoing..." : "Marking..."}
+                  </span>
+                </>
+              ) : todo.completed ? (
+                "Undo"
+              ) : (
+                "Done"
+              )}
             </Button>
-            <Button onClick={startEditing}>Edit</Button>
-            <Button variant="danger" onClick={() => onDelete(todo.id)}>
-              Delete
+            <Button onClick={startEditing} disabled={submitting}>
+              Edit
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleDelete}
+              disabled={submitting}
+            >
+              {submitting ? (
+                <>
+                  <LoadingSpinner />
+                  <span className="ml-2">Deleting...</span>
+                </>
+              ) : (
+                "Delete"
+              )}
             </Button>
           </div>
         </div>

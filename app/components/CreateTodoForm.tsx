@@ -1,23 +1,30 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Button } from "./Button";
 import { Card } from "./Card";
 
 type CreateTodoFormProps = {
-  onCreate: (title: string, description?: string) => void;
+  onCreate: (title: string, description?: string) => Promise<void>;
 };
 
 export function CreateTodoForm({ onCreate }: CreateTodoFormProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!title.trim()) return;
-    onCreate(title, description);
-    setTitle("");
-    setDescription("");
+
+    setSubmitting(true);
+    try {
+      await onCreate(title, description);
+      setTitle("");
+      setDescription("");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -46,8 +53,12 @@ export function CreateTodoForm({ onCreate }: CreateTodoFormProps) {
           />
         </label>
         <div className="flex justify-end">
-          <Button type="submit" variant="primary" disabled={!title.trim()}>
-            Create
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!title.trim() || submitting}
+          >
+            {submitting ? "Creating..." : "Create"}
           </Button>
         </div>
       </form>

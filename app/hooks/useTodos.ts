@@ -1,79 +1,145 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Todo } from "@/app/types";
+import { todoApi } from "@/app/lib/api";
 
-const STORAGE_KEY = "todo-app:todos";
+export type UseTodosState = {
+  todos: Todo[];
+  loading: boolean;
+  error: Error | null;
+};
 
-const listeners = new Set<() => void>();
-let cachedSnapshot: Todo[] = [];
-let cachedRaw: string | null = null;
-
-function readStorage(): Todo[] {
-  if (typeof window === "undefined") return [];
-  const raw = window.localStorage.getItem(STORAGE_KEY);
-  if (raw === cachedRaw) return cachedSnapshot;
-  cachedRaw = raw;
-  try {
-    cachedSnapshot = raw ? (JSON.parse(raw) as Todo[]) : [];
-  } catch {
-    cachedSnapshot = [];
-  }
-  return cachedSnapshot;
-}
-
-function writeStorage(next: Todo[]) {
-  cachedSnapshot = next;
-  cachedRaw = JSON.stringify(next);
-  window.localStorage.setItem(STORAGE_KEY, cachedRaw);
-  listeners.forEach((listener) => listener());
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY) {
-      cachedRaw = null;
-      listener();
-    }
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
-}
-
-const EMPTY: Todo[] = [];
-
+/**
+ * Hook for managing todo list with backend synchronization
+ * Best practice: Separate data fetching/state from presentation
+ *
+ * Features:
+ * - Loads todos from backend on mount
+ * - Optimistic updates (UI updates immediately, reverted on error)
+ * - Error handling with user feedback
+ * - Loading states for UI feedback
+ */
 export function useTodos() {
-  const todos = useSyncExternalStore(
-    subscribe,
-    readStorage,
-    () => EMPTY,
+  const [state, setState] = useState<UseTodosState>({
+    todos: [],
+    loading: true,
+    error: null,
+  });
+
+  // Fetch todos on mount
+  useEffect(() => {
+    let mounted = true;
+
+    (async () => {
+      try {
+        const todos = await todoApi.getAll();
+        if (mounted) {
+          setState({
+            todos,
+            loading: false,
+            error: null,
+          });
+        }
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        if (mounted) {
+          setState((prev) => ({
+            ...prev,
+            loading: false,
+            error,
+          }));
+        }
+      }
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  /**
+   * Optimistic update pattern:
+   * 1. Update UI immediately (optimistic)
+   * 2. Call API in background
+   * 3. If API fails, revert UI state and show error
+   */
+  const addTodo = useCallback(
+    async (title: string, description?: string) => {
+      const newTodo: Todo = {
+        id: crypto.randomUUID(),
+        title: title.trim(),
+        description: description?.trim() || undefined,
+        completed: false,
+        createdAt: new Date().toISOString(),
+      };
+
+      // Optimistic update
+      setState((prev) => ({
+        ...prev,
+        todos: [newTodo, ...prev.todos],
+      }));
+
+      try {
+        const created = await todoApi.create({ title, description });
+        // Update with server response (might have different ID, timestamps, etc.)
+        setState((prev) => ({
+          ...prev,
+          todos: prev.todos.map((t) => (t.id === newTodo.id ? created : t)),
+        }));
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        // Revert optimistic update
+        setState((prev) => ({
+          ...prev,
+          todos: prev.todos.filter((t) => t.id !== newTodo.id),
+          error,
+        }));
+      }
+    },
+    [],
   );
 
-  const addTodo = useCallback((title: string, description?: string) => {
-    const todo: Todo = {
-      id: crypto.randomUUID(),
-      title: title.trim(),
-      description: description?.trim() || undefined,
-      done: false,
-      createdAt: new Date().toISOString(),
-    };
-    writeStorage([todo, ...readStorage()]);
-  }, []);
+  const toggleTodo = useCallback(async (id: string) => {
+    const todo = state.todos.find((t) => t.id === id);
+    if (!todo) return;
 
-  const toggleTodo = useCallback((id: string) => {
-    writeStorage(
-      readStorage().map((t) => (t.id === id ? { ...t, done: !t.done } : t)),
-    );
-  }, []);
+    const newCompletedState = !todo.completed;
+
+    // Optimistic update
+    setState((prev) => ({
+      ...prev,
+      todos: prev.todos.map((t) =>
+        t.id === id ? { ...t, completed: newCompletedState } : t,
+      ),
+    }));
+
+    try {
+      await todoApi.toggleCompleted(id, newCompletedState);
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      // Revert optimistic update
+      setState((prev) => ({
+        ...prev,
+        todos: prev.todos.map((t) =>
+          t.id === id ? { ...t, completed: !newCompletedState } : t,
+        ),
+        error,
+      }));
+    }
+  }, [state.todos]);
 
   const updateTodo = useCallback(
-    (id: string, patch: { title: string; description?: string }) => {
-      writeStorage(
-        readStorage().map((t) =>
+    async (id: string, patch: { title: string; description?: string }) => {
+      const todo = state.todos.find((t) => t.id === id);
+      if (!todo) return;
+
+      const oldTodo = { ...todo };
+
+      // Optimistic update
+      setState((prev) => ({
+        ...prev,
+        todos: prev.todos.map((t) =>
           t.id === id
             ? {
                 ...t,
@@ -82,14 +148,52 @@ export function useTodos() {
               }
             : t,
         ),
-      );
+      }));
+
+      try {
+        await todoApi.update(id, patch);
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        // Revert optimistic update
+        setState((prev) => ({
+          ...prev,
+          todos: prev.todos.map((t) => (t.id === id ? oldTodo : t)),
+          error,
+        }));
+      }
     },
-    [],
+    [state.todos],
   );
 
-  const deleteTodo = useCallback((id: string) => {
-    writeStorage(readStorage().filter((t) => t.id !== id));
-  }, []);
+  const deleteTodo = useCallback(async (id: string) => {
+    const deletedTodo = state.todos.find((t) => t.id === id);
 
-  return { todos, addTodo, toggleTodo, updateTodo, deleteTodo };
+    // Optimistic update
+    setState((prev) => ({
+      ...prev,
+      todos: prev.todos.filter((t) => t.id !== id),
+    }));
+
+    try {
+      await todoApi.delete(id);
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      // Revert optimistic update
+      setState((prev) => ({
+        ...prev,
+        todos: deletedTodo ? [deletedTodo, ...prev.todos] : prev.todos,
+        error,
+      }));
+    }
+  }, [state.todos]);
+
+  return {
+    todos: state.todos,
+    loading: state.loading,
+    error: state.error,
+    addTodo,
+    toggleTodo,
+    updateTodo,
+    deleteTodo,
+  };
 }

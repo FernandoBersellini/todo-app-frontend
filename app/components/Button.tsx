@@ -19,11 +19,13 @@ export function Button({
   variant = "secondary",
   className = "",
   type = "button",
+  disabled,
   ...rest
 }: ButtonProps) {
   return (
     <button
       type={type}
+      disabled={disabled}
       className={`inline-flex h-9 items-center justify-center rounded-xl border px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${variantClasses[variant]} ${className}`}
       {...rest}
     />
