@@ -2,12 +2,13 @@
 // Best practice: Centralize all API calls in one place for maintainability
 
 import type { Todo } from "@/app/types";
+import { getAuthToken } from "@/app/lib/authStorage";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL;
 
 if (!API_BASE_URL) {
   throw new Error(
-    "NEXT_BASE_URL environment variable is not set",
+    "NEXT_PUBLIC_API_URL environment variable is not set",
   );
 }
 
@@ -25,6 +26,8 @@ type RequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   retries?: number;
+  // Skip Authorization header (used for public endpoints like signIn)
+  auth?: boolean;
 };
 
 /**
@@ -33,6 +36,7 @@ type RequestOptions = {
  * - Error handling with meaningful messages
  * - Retry logic for transient failures
  * - Type safety
+ * - Bearer auth token injection for protected endpoints
  */
 async function request<T>(
   endpoint: string,
@@ -42,12 +46,20 @@ async function request<T>(
     method = "GET",
     body,
     retries = 3,
+    auth = true,
   } = options;
 
   const url = `${API_BASE_URL}${endpoint}`;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
+
+  if (auth) {
+    const token = getAuthToken();
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+  }
 
   let lastError: Error | null = null;
 
@@ -100,33 +112,63 @@ async function request<T>(
 export type TodoResponse = Todo;
 export type TodoListResponse = Todo[];
 
+export type SignInPayload = {
+  email: string;
+  password: string;
+};
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  name?: string;
+};
+
+export type SignInResponse = {
+  token: string;
+  user?: AuthUser;
+};
+
 // ============================================================================
 // API Methods - Organized by resource
 // ============================================================================
 
+export const authApi = {
+  /**
+   * Authenticate with email/password.
+   * POST /api/auth/signIn
+   */
+  signIn: (payload: SignInPayload) =>
+    request<SignInResponse>("/auth/signIn", {
+      method: "POST",
+      body: payload,
+      auth: false,
+      retries: 1,
+    }),
+};
+
 export const todoApi = {
   /**
-   * Fetch all todos from the backend
+   * Fetch all todos for the authenticated user
    * GET /api/todo
    */
-  getAll: () => request<TodoListResponse>("/"),
+  getAll: () => request<TodoListResponse>("/todo"),
 
   /**
    * Create a new todo
    * POST /api/todo
    */
   create: (data: { title: string; description?: string }) =>
-    request<TodoResponse>("/", {
+    request<TodoResponse>("/todo", {
       method: "POST",
       body: data,
     }),
 
   /**
    * Update a todo by ID
-   * PUT /api/todo/:id
+   * PATCH /api/todo/:id
    */
   update: (id: string, data: { title: string; description?: string; completed?: boolean }) =>
-    request<TodoResponse>(`/${id}`, {
+    request<TodoResponse>(`/todo/${id}`, {
       method: "PATCH",
       body: data,
     }),
@@ -136,7 +178,7 @@ export const todoApi = {
    * DELETE /api/todo/:id
    */
   delete: (id: string) =>
-    request<TodoResponse>(`/${id}`, {
+    request<TodoResponse>(`/todo/${id}`, {
       method: "DELETE",
     }),
 
@@ -145,7 +187,7 @@ export const todoApi = {
    * PATCH /api/todo/:id
    */
   toggleCompleted: (id: string, completed: boolean) =>
-    request<TodoResponse>(`/${id}`, {
+    request<TodoResponse>(`/todo/${id}`, {
       method: "PATCH",
       body: { completed },
     }),

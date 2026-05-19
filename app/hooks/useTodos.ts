@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Todo } from "@/app/types";
 import { todoApi } from "@/app/lib/api";
+import { useAuth } from "@/app/hooks/useAuth";
 
 export type UseTodosState = {
   todos: Todo[];
@@ -15,20 +16,24 @@ export type UseTodosState = {
  * Best practice: Separate data fetching/state from presentation
  *
  * Features:
- * - Loads todos from backend on mount
+ * - Loads todos from backend when the user is authenticated
  * - Optimistic updates (UI updates immediately, reverted on error)
  * - Error handling with user feedback
  * - Loading states for UI feedback
  */
 export function useTodos() {
+  const { isAuthenticated } = useAuth();
   const [state, setState] = useState<UseTodosState>({
     todos: [],
     loading: true,
     error: null,
   });
 
-  // Fetch todos on mount
+  // Fetch todos for the authenticated user. AuthGate guarantees the
+  // unauthenticated branch never mounts this hook, so we only need to handle
+  // the authenticated fetch here.
   useEffect(() => {
+    if (!isAuthenticated) return;
     let mounted = true;
 
     (async () => {
@@ -56,7 +61,7 @@ export function useTodos() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [isAuthenticated]);
 
   /**
    * Optimistic update pattern:
