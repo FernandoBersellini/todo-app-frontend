@@ -120,13 +120,24 @@ export type SignInPayload = {
 export type AuthUser = {
   id: string;
   email: string;
-  name?: string;
 };
 
+// Matches the backend signIn response:
+//   { access_token: string, userId: string, email: string }
 export type SignInResponse = {
-  token: string;
-  user?: AuthUser;
+  access_token: string;
+  userId: string;
+  email: string;
 };
+
+export function extractAuthToken(response: SignInResponse): string | null {
+  return response.access_token ?? null;
+}
+
+export function extractAuthUser(response: SignInResponse): AuthUser | null {
+  if (!response.userId || !response.email) return null;
+  return { id: response.userId, email: response.email };
+}
 
 // ============================================================================
 // API Methods - Organized by resource

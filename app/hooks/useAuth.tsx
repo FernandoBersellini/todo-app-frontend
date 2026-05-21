@@ -9,7 +9,14 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { ApiError, authApi, type AuthUser, type SignInPayload } from "@/app/lib/api";
+import {
+  ApiError,
+  authApi,
+  extractAuthToken,
+  extractAuthUser,
+  type AuthUser,
+  type SignInPayload,
+} from "@/app/lib/api";
 import {
   clearAuthSession,
   getAuthSessionServerSnapshot,
@@ -47,7 +54,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       const result = await authApi.signIn(payload);
-      setAuthSession(result.token, result.user ?? null);
+      const token = extractAuthToken(result);
+      if (!token) {
+        throw new Error("Sign-in response did not include an access_token.");
+      }
+      setAuthSession(token, extractAuthUser(result));
       return true;
     } catch (err) {
       const normalized =

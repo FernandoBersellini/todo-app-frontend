@@ -22,7 +22,15 @@ function isBrowser(): boolean {
 function readFromStorage(): AuthSession {
   if (!isBrowser()) return EMPTY_SESSION;
   const token = window.localStorage.getItem(TOKEN_KEY);
-  if (!token) return EMPTY_SESSION;
+  // Guard against legacy values like the literal string "undefined" that could
+  // have been written by an earlier bug — treat them as no session.
+  if (!token || token === "undefined" || token === "null") {
+    if (token) {
+      window.localStorage.removeItem(TOKEN_KEY);
+      window.localStorage.removeItem(USER_KEY);
+    }
+    return EMPTY_SESSION;
+  }
   const rawUser = window.localStorage.getItem(USER_KEY);
   let user: AuthUser | null = null;
   if (rawUser) {
@@ -65,6 +73,9 @@ export function getAuthToken(): string | null {
 }
 
 export function setAuthSession(token: string, user: AuthUser | null): void {
+  if (typeof token !== "string" || token.length === 0) {
+    throw new Error("setAuthSession requires a non-empty string token");
+  }
   if (isBrowser()) {
     window.localStorage.setItem(TOKEN_KEY, token);
     if (user) {
