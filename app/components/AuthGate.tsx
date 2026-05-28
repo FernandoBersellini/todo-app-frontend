@@ -6,6 +6,5 @@ import { TodoApp } from "./TodoApp";
 
 export function AuthGate() {
   const { isAuthenticated } = useAuth();
-  console.log("isAuthenticated", isAuthenticated);
   return isAuthenticated ? <TodoApp /> : <LoginForm />;
 }
